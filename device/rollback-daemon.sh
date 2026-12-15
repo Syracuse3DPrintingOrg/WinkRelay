@@ -15,10 +15,18 @@ adb connect "$D" >/dev/null
 A=(adb -s "$D")
 root() { "${A[@]}" shell "su -c '$1'"; }
 
+# Check there is something to put back before stopping the daemon: writing
+# from a missing file would leave an empty daemon behind.
+if [[ "${2:-}" == stock ]]; then
+  [[ -s "$HERE/backup/$IP/edisonwink.stock" ]] || { echo "no backup/$IP/edisonwink.stock" >&2; exit 1; }
+else
+  root '[ -s /system/bin/edisonwink.prev ] && echo have-prev' | grep -q have-prev \
+    || { echo "no /system/bin/edisonwink.prev on $D: nothing to roll back to (try: $0 $IP stock)" >&2; exit 1; }
+fi
+
 root 'mount -o remount,rw /system'
 root 'stop edisonwink'
 if [[ "${2:-}" == stock ]]; then
-  [[ -f "$HERE/backup/$IP/edisonwink.stock" ]] || { echo "no backup/$IP/edisonwink.stock" >&2; exit 1; }
   "${A[@]}" push "$HERE/backup/$IP/edisonwink.stock" /data/local/tmp/edisonwink.stock
   root 'cat /data/local/tmp/edisonwink.stock > /system/bin/edisonwink'
   root 'rm /data/local/tmp/edisonwink.stock'

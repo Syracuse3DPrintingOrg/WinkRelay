@@ -15,7 +15,12 @@
 # fan running it misses most of a shower (docs/6-sensors-and-calibration.md).
 # It works as a start, but a sensor in the room's air does much better. If you
 # have one, change sensor.bathroom_humidity to it in "Bathroom Room Humidity"
-# below; everything else follows from that one sensor.
+# below (its state and availability lines); everything else follows from that
+# one sensor.
+#
+# Home Assistant can only switch the fan off while the Relay is on the
+# broker. Keep relay_upper_max_on set in the Relay's wink_manager.ini, so the
+# Relay ends a run by itself when it is not.
 #
 # None of the helpers has an `initial` value, so settings survive a restart.
 # Set them once from Settings > Devices & services > Helpers (the values used

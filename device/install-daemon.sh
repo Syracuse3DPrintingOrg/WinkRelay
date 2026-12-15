@@ -26,7 +26,7 @@ root() { "${A[@]}" shell "su -c '$1'"; }
 
 [[ "$("${A[@]}" get-state 2>/dev/null)" == device ]] || { echo "adb cannot reach $D" >&2; exit 1; }
 root id | grep -q 'uid=0' || { echo "no root on $D: see docs/2-get-into-the-relay.md" >&2; exit 1; }
-root 'ls /system/bin/edisonwink' | grep -q edisonwink || { echo "$D does not look like a Wink Relay" >&2; exit 1; }
+root '[ -f /system/bin/edisonwink ] && echo is-relay' | grep -q is-relay || { echo "$D does not look like a Wink Relay" >&2; exit 1; }
 
 BK="$HERE/backup/$IP"
 mkdir -p "$BK"

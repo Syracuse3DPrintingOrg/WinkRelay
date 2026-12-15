@@ -13,7 +13,7 @@ up in Home Assistant as one device.
 The broker address and login are read from a copy of the Relay's own
 wink_manager.ini, so nothing secret has to be typed on the command line. Run
 it with uv (which installs paho-mqtt on the fly) or with python3 after
-`pip install paho-mqtt`.
+`pip install "paho-mqtt>=2"`.
 
 With the defaults, the entities are named for a bathroom panel whose LOAD 1
 runs the fan (fan.bathroom_fan, sensor.bathroom_humidity, ...), which is what
@@ -220,7 +220,14 @@ def main():
     cl.connect(host, port, 30)
     cl.loop_start()
     for topic, body in msgs:
-        cl.publish(topic, body, qos=1, retain=True).wait_for_publish(10)
+        info = cl.publish(topic, body, qos=1, retain=True)
+        try:
+            info.wait_for_publish(10)
+        except RuntimeError:
+            pass
+        if not info.is_published():
+            cl.loop_stop()
+            sys.exit(f"the broker did not take {topic}: check the address and login in the ini")
         print(("removed   " if a.remove else "published ") + topic)
     cl.loop_stop()
     cl.disconnect()

@@ -26,7 +26,7 @@ brings up the Android home screen, and with it the normal Settings app for
 Wi-Fi.
 
 Give the Relay a DHCP reservation in your router now, so its address never
-changes. Every script in this repo takes that address.
+changes. The scripts in `device/` take that address.
 
 ## Reach it with adb
 
@@ -42,6 +42,11 @@ authorization prompt (`ro.secure=0`, `ro.debuggable=1`), but the shell runs
 as an ordinary user, and `adb root` does nothing on this build. Some guides
 say to tick "USB debugging" in Settings > Developer options first (untick and
 tick it again if adb will not connect); do that if `adb connect` is refused.
+
+That open port stays open. Once the Relay is rooted, anyone on your network
+can get a root shell on it the same way you just did, with no password. Keep
+the Relay on a network you trust, and limit adb to your own computer when
+you install the boot hook in step 5.
 
 ## Root
 

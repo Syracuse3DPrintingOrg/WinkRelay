@@ -35,16 +35,31 @@ def main():
     dev = ip if ":" in ip else ip + ":5555"
     token = open(token_file).read().strip()
 
-    def adb(*args):
-        return subprocess.run(["adb", "-s", dev, *args], capture_output=True, text=True, timeout=60)
+    sent = False
 
-    subprocess.run(["adb", "connect", dev], capture_output=True, timeout=30)
+    def adb(*args):
+        # A failure must not show the command: one of them carries the token.
+        left = " The token was sent but the browser history was not cleaned: run this again." if sent else ""
+        try:
+            r = subprocess.run(["adb", "-s", dev, *args], capture_output=True, text=True, timeout=60)
+        except subprocess.TimeoutExpired:
+            sys.exit(f"adb {args[0]} timed out on {dev}.{left}")
+        if r.returncode:
+            sys.exit(f"adb {args[0]} failed on {dev}: "
+                     + (r.stdout + r.stderr).replace(token, "<token>").strip() + "." + left)
+        return r
+
+    try:
+        subprocess.run(["adb", "connect", dev], capture_output=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        sys.exit(f"adb connect timed out on {dev}")
     # A fresh ?p= makes this a real page load even if the panel is already
     # showing, and gets past Home Assistant's 31 day cache on /local/.
     r = adb("shell", "am", "start", "-a", "android.intent.action.VIEW",
             "-n", "com.android.browser/.BrowserActivity",
             "--es", "com.android.browser.application_id", "wink-panel",
             "-d", f"{url}?p={int(time.time())}#token={token}")
+    sent = True
     print((r.stdout + r.stderr).replace(token, "<token>").strip())
     time.sleep(8)
     with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False) as f:

@@ -10,11 +10,14 @@
   Python 3 and, for building the daemon, about 2 GB free for the Android NDK.
   Linux or macOS work as written; on Windows, use WSL.
 - A 2.4 GHz Wi-Fi network the Relay can join.
+- Busybox on the Relay, for the boot hook in step 5 (it uses busybox's
+  `sed`, `wc` and `wget`). Check with `adb shell busybox` once you are in.
 
 ## Wiring and safety
 
 The Relay replaces a light switch and switches mains voltage. If you are not
-comfortable working in a switch box, have an electrician install it.
+comfortable working in a switch box, have an electrician install it, and
+follow your local electrical code either way.
 
 - Turn the breaker off before you open the box, and check the wires are dead.
 - **A neutral wire is required.** The Relay's screen runs all the time, so it

@@ -12,7 +12,7 @@ homeassistant/wink_discovery.py --ini my_wink_manager.ini
 ```
 
 It runs with [uv](https://docs.astral.sh/uv/), which fetches paho-mqtt for
-you; or `pip install paho-mqtt` and run it with `python3`.
+you; or `pip install "paho-mqtt>=2"` and run it with `python3`.
 
 The defaults suit the bathroom fan setup in this repo:
 
@@ -88,7 +88,13 @@ The fan goes by `sensor.bathroom_room_humidity`, which points at the Relay's
 own humidity reading. That sensor is inside the wall box and misses most of a
 shower once the fan is running (step 6 has the numbers). It works, but late.
 A cheap Bluetooth hygrometer in the room's air does much better: change the
-one line in "Bathroom Room Humidity" to use it.
+`state` and `availability` lines in "Bathroom Room Humidity" to use it.
+
+Home Assistant can only switch the fan off while the Relay is on the broker.
+If a run ends while the Relay is off Wi-Fi, the fan stays on until the Relay
+is back and the next run ends. Keep `relay_upper_max_on` set in the Relay's
+config file (the example has two hours): that limit is kept by the Relay
+itself and needs neither Wi-Fi nor Home Assistant.
 
 ## Security
 

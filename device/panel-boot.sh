@@ -144,6 +144,9 @@ while true; do
   if [ $FAILS -ge 2 ]; then UP=0; else UP=1; fi
   if ! dumpsys activity activities | grep -q "mFocusedActivity.*com.android.browser"; then
     open_panel "browser was not in front"
+    # Opened while a probe was failing, the page may be showing an error:
+    # count Home Assistant as down so the next good probe opens it again.
+    [ $FAILS -gt 0 ] && UP=0
   elif [ $UP = 1 ] && [ $WAS_UP = 0 ]; then
     open_panel "Home Assistant is reachable again"
   fi

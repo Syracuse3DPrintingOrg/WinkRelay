@@ -276,7 +276,7 @@ automation:
                   title: Bathroom panel offline
                   message: >-
                     The bathroom wall panel has been offline since
-                    {{ as_local(trigger.from_state.last_changed if trigger.from_state else now()).strftime('%-I:%M %p') }}.
+                    {{ as_local(trigger.to_state.last_changed if trigger.to_state else now()).strftime('%-I:%M %p') }}.
                     Its wall buttons still switch its own loads.
           - conditions:
               - condition: trigger
