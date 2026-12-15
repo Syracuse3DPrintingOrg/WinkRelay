@@ -21,7 +21,10 @@
  *
  * Any link failure (no answer, an ASH error frame) starts again from 1. It
  * never exits on its own; the boot hook (device/panel-boot.sh) starts it and restarts it if it dies.
- * Log: /data/local/tmp/zbrouter.log (capped at 64 KB). -v also logs frames.
+ * It holds a lock on the port while it runs, so a second copy (or the join
+ * bridge, tcpser) waits its turn instead of fighting over the radio.
+ * Log: /data/local/tmp/zbrouter.log (starts over at 64 KB, keeping one old
+ * file). -v also logs frames.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -30,9 +33,9 @@
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/select.h>
 #include <sys/stat.h>
-#include <sys/time.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
@@ -86,10 +89,12 @@ static void logf_(const char *fmt, ...) {
     fclose(f);
 }
 
+/* Monotonic, not the time of day: the Relay has no clock battery, so its
+ * date jumps when it first reaches the network, and timeouts must not. */
 static long long now_ms(void) {
-    struct timeval tv;
-    gettimeofday(&tv, 0);
-    return (long long)tv.tv_sec * 1000 + tv.tv_usec / 1000;
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
 /* ---- ASH ---- */
@@ -422,8 +427,16 @@ static int answer(struct pending *q) {
     zcl[o++] = 0x18;                          /* profile-wide, server to client, no default response */
     zcl[o++] = zseq;
     zcl[o++] = 0x01;                          /* read attributes response */
-    for (int i = hdr; i + 1 < n && o < 80; i += 2)
-        o += basic_attribute(zcl + o, m[i] | m[i + 1] << 8);
+    /* Whole records only, and no more than fits one Zigbee frame: a longer
+     * answer would not be sent at all. The reader asks again for the rest. */
+    int answered = 0;
+    for (int i = hdr; i + 1 < n; i += 2, answered++) {
+        unsigned char rec[40];
+        int len = basic_attribute(rec, m[i] | m[i + 1] << 8);
+        if (o + len > 80) break;
+        memcpy(zcl + o, rec, len);
+        o += len;
+    }
 
     unsigned char p[160];
     int k = 0;
@@ -444,7 +457,7 @@ static int answer(struct pending *q) {
     unsigned char r[8];
     int rn = ezsp_command(EZSP_SEND_UNICAST, p, k, r, sizeof r);
     if (rn < 0) return -1;
-    logf_("answered a Basic read from 0x%04X (%d attributes, status 0x%02X)", q->sender, (n - hdr) / 2, rn ? r[0] : 0xFF);
+    logf_("answered a Basic read from 0x%04X (%d attributes, status 0x%02X)", q->sender, answered, rn ? r[0] : 0xFF);
     return 0;
 }
 
@@ -537,11 +550,23 @@ int main(int argc, char **argv) {
     signal(SIGHUP, SIG_IGN);
     signal(SIGPIPE, SIG_IGN);
     logf_("zbrouter starting on %s", dev);
-    int backoff = 5;
+    int backoff = 5, busy = 0;
     for (;;) {
         fd = open(dev, O_RDWR | O_NOCTTY);
         if (fd < 0) { logf_("cannot open %s: %s", dev, strerror(errno)); sleep(30); continue; }
+        /* One program on the port at a time. Two would each reset the radio
+         * out from under the other, for as long as both ran. */
+        if (flock(fd, LOCK_EX | LOCK_NB) < 0 && errno == EWOULDBLOCK) {
+            if (!busy) logf_("%s is in use by another program, waiting for it", dev);
+            busy = 1;
+            close(fd);
+            fd = -1;
+            sleep(30);
+            continue;
+        }
+        busy = 0;
         struct termios t;
+        memset(&t, 0, sizeof t);
         tcgetattr(fd, &t);
         cfmakeraw(&t);
         cfsetispeed(&t, B57600);
@@ -553,9 +578,13 @@ int main(int argc, char **argv) {
         t.c_cc[VTIME] = 0;
         tcsetattr(fd, TCSANOW, &t);
         rx_n = 0; rx_esc = 0; rx_bad = 0; queued = 0; in_pos = in_len = 0;
+        long long began = now_ms();
         int r = session();
         close(fd);
         fd = -1;
+        /* A link that held for five minutes was a good one: start the waits
+         * over, so one failure a month does not add up to the longest wait. */
+        if (now_ms() - began > 300000) backoff = 5;
         /* No stored network: nothing to do but wait; check rarely. */
         int wait = r == -2 ? 600 : backoff;
         logf_("link lost, starting again in %d s", wait);

@@ -4,7 +4,9 @@
  *
  * Listens on the Relay's own 127.0.0.1, never the network: reach it from your
  * computer with `adb forward tcp:16638 tcp:6638`. Raw bytes, no flow control
- * (the radio's XON/XOFF bytes pass through to bellows, which drops them). */
+ * (the radio's XON/XOFF bytes pass through to bellows, which drops them).
+ * It will not start while zbrouter has the port: stop that first. */
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,6 +14,7 @@
 #include <unistd.h>
 #include <termios.h>
 #include <signal.h>
+#include <sys/file.h>
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -22,7 +25,11 @@ int main(int argc, char **argv) {
     signal(SIGHUP, SIG_IGN); signal(SIGPIPE, SIG_IGN);
     int tty = open(argv[1], O_RDWR | O_NOCTTY);
     if (tty < 0) { perror("tty"); return 1; }
-    struct termios t; tcgetattr(tty, &t); cfmakeraw(&t);
+    if (flock(tty, LOCK_EX | LOCK_NB) < 0 && errno == EWOULDBLOCK) {
+        fprintf(stderr, "%s is in use by another program: stop zbrouter first\n", argv[1]);
+        return 1;
+    }
+    struct termios t; memset(&t, 0, sizeof t); tcgetattr(tty, &t); cfmakeraw(&t);
     speed_t sp = atoi(argv[2]) == 115200 ? B115200 : B57600;
     cfsetispeed(&t, sp); cfsetospeed(&t, sp);
     t.c_cflag |= CLOCAL | CREAD; t.c_cflag &= ~(CRTSCTS | CSTOPB);
@@ -42,8 +49,13 @@ int main(int argc, char **argv) {
         for (;;) {
             fd_set s; FD_ZERO(&s); FD_SET(tty, &s); FD_SET(c, &s);
             if (select((tty > c ? tty : c) + 1, &s, 0, 0, 0) < 0) break;
-            if (FD_ISSET(tty, &s)) { int n = read(tty, buf, sizeof buf); if (n > 0 && write(c, buf, n) != n) break; }
-            if (FD_ISSET(c, &s)) { int n = read(c, buf, sizeof buf); if (n <= 0) break; write(tty, buf, n); }
+            if (FD_ISSET(tty, &s)) {
+                int n = read(tty, buf, sizeof buf);
+                if (n < 0 && errno != EINTR && errno != EAGAIN) break;   /* the port is gone */
+                if (n == 0) usleep(10000);          /* readable but empty: hung up, do not spin */
+                if (n > 0 && write(c, buf, n) != n) break;
+            }
+            if (FD_ISSET(c, &s)) { int n = read(c, buf, sizeof buf); if (n <= 0 || write(tty, buf, n) != n) break; }
         }
         close(c);
     }

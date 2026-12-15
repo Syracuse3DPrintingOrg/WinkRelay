@@ -19,7 +19,7 @@ way, but we have not tried it.
 | | |
 |---|---|
 | Chip | Silicon Labs Ember network coprocessor, EmberZNet 5.1.2, EZSP protocol 4 |
-| Port | `/dev/ttymxc1`, 57600 baud, software flow control |
+| Port | `/dev/ttymxc1`, 57600 baud. The radio sends XON/XOFF; the programs here ignore them |
 | Wink's own driver | `com.flex.edisonservice`, which talks to the chip at every boot |
 
 ## 1. Build the programs
@@ -56,6 +56,13 @@ adb forward tcp:16638 tcp:6638
 
 The second command may not return, because KingRoot's `su` waits for the
 bridge; press Ctrl+C, and the bridge keeps running.
+
+Only one program can use the radio at a time. If you are joining again with
+`zbrouter` (step 4) already installed, the bridge refuses to start while it
+runs. Stop it in the same command, since the boot hook starts it again
+within a minute: put `busybox pkill zbrouter;` in front of
+`/data/local/tmp/tcpser`. The restarted `zbrouter` then waits until the
+bridge is gone.
 
 Find your network's channel and PAN id (Zigbee2MQTT: Settings > Advanced).
 Check the radio can see it:
@@ -98,24 +105,37 @@ adb push zigbee/out/zbrouter /data/local/tmp/
 adb shell "su -c 'mount -o remount,rw /system; cat /data/local/tmp/zbrouter > /system/bin/zbrouter; chmod 755 /system/bin/zbrouter; mount -o remount,ro /system'"
 ```
 
-The boot hook from chapter 5 starts it and restarts it within 30 seconds if it
+The boot hook from chapter 5 starts it and restarts it within a minute if it
 stops. If you installed the hook before this chapter existed, install it
-again to pick up that part. The program logs to
-`/data/local/tmp/zbrouter.log`; run it with `-v` to log every frame.
+again to pick up that part. The hook only runs with a panel page set, so the
+router needs chapter 5 done as well. The program logs to
+`/data/local/tmp/zbrouter.log`. To log every frame, stop the running copy and
+start one with `-v` in the same command
+(`busybox pkill zbrouter; /system/bin/zbrouter -v &`): a second copy waits
+for the first to let go of the radio.
 
 In Zigbee2MQTT, interview the device again (its page, or the
 `bridge/request/device/interview` request) so it picks up the name.
 
 ## Undo it
 
-Delete `/system/bin/zbrouter` (the hook skips it when it is missing), remove
-the device from your coordinator, and re-enable `com.flex.edisonservice` if
-you want Wink's software back.
+In this order:
+
+1. Remove the device from your coordinator while `zbrouter` is still
+   running, so the radio is on the network to hear that it has been removed.
+   Done later, the radio keeps the network stored.
+2. Delete `/system/bin/zbrouter` (the hook skips it when it is missing) and
+   stop the copy that is running:
+   `adb shell "su -c 'mount -o remount,rw /system; rm /system/bin/zbrouter; mount -o remount,ro /system; busybox pkill zbrouter'"`
+3. Re-enable `com.flex.edisonservice` if you want Wink's software back.
 
 ## Details that cost time
 
 - The radio answers at 57600 baud with XON/XOFF; at 115200 it is silent, and
   with RTS/CTS the port hangs.
+- While the bridge runs, any program on the Relay can drive the radio through
+  it, the network key included. That is why it listens only on the Relay
+  itself and is removed right after the join.
 - bellows' own `join` command joins as an end device; the script here joins
   as a router.
 - Each router answers a network scan, so your network appears several times.
