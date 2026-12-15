@@ -241,19 +241,37 @@ diff -ruN --strip-trailing-cr a/wink_manager.cpp b/wink_manager.cpp
      m_relay.resetState(); // trigger fresh state events on next loop
    }
  
-@@ -177,6 +239,11 @@
+@@ -177,16 +239,27 @@
    }
  
    bool processStatePayload(const char* payload, int len, bool& state) {
+-    if (strncmp(payload, "1", len) == 0 || strncasecmp(payload, "ON", len) == 0 || strncasecmp(payload, "true", len) == 0) {
 +    // An empty payload is how a retained topic is cleared; strncmp over zero
 +    // bytes matches anything, so without this it read as "on".
 +    if (len <= 0) {
 +      return false;
 +    }
-     if (strncmp(payload, "1", len) == 0 || strncasecmp(payload, "ON", len) == 0 || strncasecmp(payload, "true", len) == 0) {
++    // The whole payload has to be the word. Comparing only payloadlen bytes
++    // took any leading part of a word ("O", "t", "f") as the word itself.
++    if (payloadIs(payload, len, "1") || payloadIs(payload, len, "ON") || payloadIs(payload, len, "true")) {
        state = true;
        return true;
-@@ -208,6 +275,16 @@
+-    } else if (strncmp(payload, "0", len) == 0 || strncasecmp(payload, "OFF", len) == 0 || strncasecmp(payload, "false", len) == 0)  {
++    } else if (payloadIs(payload, len, "0") || payloadIs(payload, len, "OFF") || payloadIs(payload, len, "false"))  {
+       state = false;
+       return true;
+     }
+     return false;
+   }
+ 
++  static bool payloadIs(const char* payload, int len, const char* word) {
++    return len == (int)strlen(word) && strncasecmp(payload, word, len) == 0;
++  }
++
+   int handleConfigValue(const char* section, const char* name, const char* value) {
+     if (strcmp(name, "mqtt_username") == 0) {
+       m_config.mqttUsername = value;
+@@ -208,6 +281,16 @@
        if (t > 0) {
          m_relay.setProximityThreshold(t);
        }
@@ -270,7 +288,7 @@ diff -ruN --strip-trailing-cr a/wink_manager.cpp b/wink_manager.cpp
      } else if (strcmp(name, "temperature_threshold") == 0) {
        int t = atoi(value);
        if (t > 99) {
-@@ -247,6 +324,52 @@
+@@ -247,6 +330,52 @@
        bool state = false;
        processStatePayload(value, strlen(value), state);
        m_config.sendScreenState = state;
@@ -323,7 +341,7 @@ diff -ruN --strip-trailing-cr a/wink_manager.cpp b/wink_manager.cpp
      } else if (strcmp(name, "debug") == 0) {
        if (strcmp(value, "true") == 0) {
          spdlog::set_level(spdlog::level::debug);
-@@ -271,6 +394,31 @@
+@@ -271,11 +400,44 @@
      }
    }
  
@@ -352,10 +370,23 @@ diff -ruN --strip-trailing-cr a/wink_manager.cpp b/wink_manager.cpp
 +    }
 +  }
 +
++  // A retained message is delivered again at every connect, so a retained
++  // reboot or exit would repeat without end. Only a live one counts.
    void handleRebootMessage(MQTTAsync_message* msg) {
++    if (msg->retained) {
++      return;
++    }
      reboot(LINUX_REBOOT_CMD_RESTART);
    }
-@@ -292,6 +440,8 @@
+ 
+   void handleExitMessage(MQTTAsync_message* msg) {
++    if (msg->retained) {
++      return;
++    }
+     exit(EXIT_SUCCESS);
+   }
+ 
+@@ -292,6 +454,8 @@
      m_messageCallbacks.emplace(m_config.mqttTopicPrefix + "/relays/0", std::bind(&WinkRelayManager::handleRelayMessage, this, 0, std::placeholders::_1));
      m_messageCallbacks.emplace(m_config.mqttTopicPrefix + "/relays/1", std::bind(&WinkRelayManager::handleRelayMessage, this, 1, std::placeholders::_1));
      m_messageCallbacks.emplace(m_config.mqttTopicPrefix + "/screen", std::bind(&WinkRelayManager::handleScreenMessage, this, std::placeholders::_1));
@@ -364,7 +395,7 @@ diff -ruN --strip-trailing-cr a/wink_manager.cpp b/wink_manager.cpp
  
      // commands
      m_messageCallbacks.emplace(m_config.mqttTopicPrefix + "/command/reboot", std::bind(&WinkRelayManager::handleRebootMessage, this, std::placeholders::_1));
-@@ -307,6 +457,15 @@
+@@ -307,6 +471,15 @@
      conn_opts.onFailure = _onConnectFailure;
      conn_opts.context = this;
      conn_opts.automaticReconnect = 1;
@@ -380,7 +411,7 @@ diff -ruN --strip-trailing-cr a/wink_manager.cpp b/wink_manager.cpp
      if (!m_config.mqttUsername.empty()) {
        conn_opts.username = m_config.mqttUsername.c_str();
      }
-@@ -355,6 +514,9 @@
+@@ -355,6 +528,9 @@
  
  int _messageArrived(void* context, char* topicName, int topicLen, MQTTAsync_message* message) {
    ((WinkRelayManager*)context)->messageArrived(topicName, topicLen, message);
@@ -416,7 +447,24 @@ diff -ruN --strip-trailing-cr a/wink_relay.h b/wink_relay.h
    virtual ~RelayCallbacks() = default;
  };
  
-@@ -69,6 +78,18 @@
+@@ -43,11 +52,12 @@
+ 
+ int writeFile(const char* file, const char* data, int dataLen) {
+   int fd = open(file, O_WRONLY);
+-  if (fd) {
+-    return write(fd, data, dataLen);
+-    close(fd);
++  if (fd < 0) {
++    return -1;
+   }
+-  return -1;
++  int written = write(fd, data, dataLen);
++  close(fd);
++  return written;
+ }
+ 
+ class WinkRelay {
+@@ -69,6 +79,18 @@
      m_proximityThreshold = t;
    }
  
@@ -435,7 +483,7 @@ diff -ruN --strip-trailing-cr a/wink_relay.h b/wink_relay.h
    void setTemperatureThreshold(int t) {
      m_temperatureThreshold = t;
    }
-@@ -77,6 +98,23 @@
+@@ -77,6 +99,23 @@
      m_humidityThreshold = t;
    }
  
@@ -459,7 +507,7 @@ diff -ruN --strip-trailing-cr a/wink_relay.h b/wink_relay.h
    void start(bool async) {
      using namespace std::chrono_literals;
      if (!m_started) {
-@@ -85,6 +123,9 @@
+@@ -85,6 +124,9 @@
        // Check Relay On/Off state and temp/humidity every 500ms
        m_scheduler.Schedule(500ms, [this] (tsc::TaskContext c) {
          checkRelayStates();
@@ -469,7 +517,7 @@ diff -ruN --strip-trailing-cr a/wink_relay.h b/wink_relay.h
          // Temperature
          char buf[10] = {0}; // for re-use
          if (checkValue(m_temperatureFd, buf, sizeof(buf), m_temperatureThreshold, m_lastTemperature) && m_cb) {
-@@ -111,12 +152,54 @@
+@@ -111,12 +153,54 @@
          auto fd = m_relayFds[relay];
          lseek(fd, 0, SEEK_SET);
          write(fd, enabled ? "1":"0", 1);
@@ -524,7 +572,7 @@ diff -ruN --strip-trailing-cr a/wink_relay.h b/wink_relay.h
    bool toggleRelay(int relay) {
      if (relay == 0 || relay == 1) {
        m_scheduler.Async([this, relay] () {
-@@ -132,6 +215,12 @@
+@@ -132,6 +216,12 @@
            state = '0';
          }
          write(fd, &state, 1);
@@ -537,7 +585,7 @@ diff -ruN --strip-trailing-cr a/wink_relay.h b/wink_relay.h
        });
        return true;
      }
-@@ -181,8 +270,34 @@
+@@ -181,8 +271,34 @@
    // Config
    std::chrono::seconds m_screenTimeout;
    int m_proximityThreshold = 5000;
@@ -572,7 +620,13 @@ diff -ruN --strip-trailing-cr a/wink_relay.h b/wink_relay.h
    // File Handles
    int m_temperatureFd;
    int m_humidityFd;
-@@ -201,9 +316,67 @@
+@@ -196,14 +312,72 @@
+   int m_lastHumidity;
+   int m_lastInput;
+   int m_inputFd;
+-  bool m_inputGrabbed;
++  bool m_inputGrabbed = false;
+ 
    enum SchedulerGroup {
      BUTTON_0 = 0,
      BUTTON_1,
@@ -641,7 +695,7 @@ diff -ruN --strip-trailing-cr a/wink_relay.h b/wink_relay.h
    void clearStates() {
      m_lastTemperature = -1;
      m_lastHumidity = -1;
-@@ -211,6 +384,29 @@
+@@ -211,6 +385,29 @@
      m_relayStates[0] = ' ';
      m_relayStates[1] = ' ';
      m_screenState = ' ';
@@ -671,7 +725,7 @@ diff -ruN --strip-trailing-cr a/wink_relay.h b/wink_relay.h
    }
  
    void handleButtonPress(int i) {
-@@ -245,8 +441,8 @@
+@@ -245,8 +442,8 @@
        s.clickCount = 0;
      } else {
        // TODO Check max clicks and send immediately
@@ -682,7 +736,7 @@ diff -ruN --strip-trailing-cr a/wink_relay.h b/wink_relay.h
          if (m_cb) {
            m_cb->buttonClicked(i, s.clickCount);
          }
-@@ -260,6 +456,17 @@
+@@ -260,6 +457,17 @@
      for (int i=0; i<2;++i) {
        lseek(m_relayFds[i], 0, SEEK_SET);
        if (read(m_relayFds[i], &state, 1) > 0) {
@@ -700,7 +754,7 @@ diff -ruN --strip-trailing-cr a/wink_relay.h b/wink_relay.h
          if (m_relayStates[i] != state) {
            m_relayStates[i] = state;
            if (m_cb) {
-@@ -306,6 +513,7 @@
+@@ -306,6 +514,7 @@
      m_scheduler.CancelGroup(SCREEN);
      if (enabled) {
        write(m_screenFd, "1", 1);
@@ -708,7 +762,7 @@ diff -ruN --strip-trailing-cr a/wink_relay.h b/wink_relay.h
        m_scheduler.Schedule(m_screenTimeout, SCREEN, [this] (tsc::TaskContext c) {
          // turn off screen
          write(m_screenFd, "0", 1);
-@@ -352,31 +560,97 @@
+@@ -352,31 +561,97 @@
        ++i;
      });
  
@@ -818,7 +872,7 @@ diff -ruN --strip-trailing-cr a/wink_relay.h b/wink_relay.h
    }
  
    void looperThread() {
-@@ -389,8 +663,8 @@
+@@ -389,8 +664,8 @@
      const char* pollFiles[] = { BUTTON_0_GPIO"value", BUTTON_1_GPIO"value",
                                  SCREEN_INPUT_EVENTS,
                                  PROXIMITY_INPUT_EVENTS,
@@ -829,7 +883,7 @@ diff -ruN --strip-trailing-cr a/wink_relay.h b/wink_relay.h
                                };
      int pollFileCount = sizeof(pollFiles) / sizeof(char*);
      struct pollfd fdlist[pollFileCount];
-@@ -402,8 +676,10 @@
+@@ -402,8 +677,10 @@
      }
  
      for (int i=2;i<pollFileCount; ++i) {

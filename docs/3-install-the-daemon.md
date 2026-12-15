@@ -8,7 +8,9 @@ built with this repo's patch.
 ## What the patch adds
 
 Every addition is off unless its key is in the config file, so with a stock
-upstream config the patched build behaves like upstream.
+upstream config the patched build behaves like upstream. The two exceptions
+are the brightness and timeout topics, which it always listens to and which
+do nothing until something publishes to them.
 
 - The ambient light (visible and infrared) and proximity readings, as raw
   counts, and a presence on/off from the proximity sensor.
@@ -26,7 +28,9 @@ upstream config the patched build behaves like upstream.
   NDK aborts on that, so the daemon restarted in a loop in a steamy room); a
   thread race in the scheduler; a memory leak on every MQTT message received;
   an empty MQTT payload read as "on" (clearing a retained topic switched the
-  load on); the screen state never reported after a restart.
+  load on); the first letters of a word read as the word (a payload of `O`
+  or `t` switched the load on); a retained reboot or exit command repeated at
+  every reconnect; the screen state never reported after a restart.
 
 Every key is listed in [the MQTT reference](mqtt-reference.md).
 
