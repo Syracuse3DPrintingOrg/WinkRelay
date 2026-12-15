@@ -41,7 +41,7 @@ revision, new attributes on it and an invalid layout change nothing),
 layout_edge (a bad cached layout, then a layout with an unknown row type, a
 label with markup, an unknown icon, a missing entity, messy presets, no motion,
 no usual level and a row that does not fit, then an invalid one, then every
-label at 24 characters with the vanity lit), cached (the
+label at 24 characters with the vanity lit, then units with markup in them), cached (the
 variant from localStorage with no sensor: polled entities, quiet DOM, and the
 self-update on Playwright's fake clock) and preview (the page as a layout
 editor frames it, window.PANEL_PREVIEW set, requests to the preview API base).
@@ -927,6 +927,24 @@ def layout_edge_test(page, calls, outdir, tap, states):
                   one_line: r.height === parseFloat(getComputedStyle(e).lineHeight),
                   clear: !s || r.right <= s.getBoundingClientRect().left}})""")
     page.screenshot(path=os.path.join(outdir, 'layout_edge_long.png'))
+    # Units are Home Assistant's text as well: markup in one must show as
+    # text on the home screen and on the temperature and weather pages.
+    markup = '<b class="unitmk">x</b>'
+    t, w = states['sensor.bathroom_temperature'], states['weather.home']
+    set_state(states, 'sensor.bathroom_temperature', t['state'], dict(t['attributes'], unit_of_measurement='°F' + markup))
+    set_state(states, 'weather.home', w['state'], dict(w['attributes'], temperature_unit='°F' + markup,
+                                                       wind_speed_unit='mph' + markup, precipitation_unit='in' + markup))
+    count = "document.querySelectorAll('.unitmk').length"
+    out['unit_markup'] = {'arrived': all(wait_until(page, "document.querySelector('#rows %s').innerHTML.indexOf('unitmk') >= 0" % sel, 70000)
+                                         for sel in ('[data-page="temp"]', '.wx'))}
+    out['unit_markup']['home'] = page.evaluate(count)
+    for pg in ('temp', 'weather'):
+        tap('[data-tap="page"][data-page="%s"]' % pg)
+        page.wait_for_timeout(2500)
+        out['unit_markup'][pg + '_shown'] = page.evaluate("document.getElementById('page-%s').textContent.indexOf('unitmk') >= 0" % pg)
+        out['unit_markup'][pg] = page.evaluate(count)
+        tap('[data-tap="back"]')
+        page.wait_for_timeout(500)
     return out
 
 
@@ -1208,6 +1226,7 @@ def run(page_path, outdir):
     print('\nCHECKS: %d passed, %d failed' % (len(report['checks']) - len(failed), len(failed)))
     for k in failed:
         print('  FAIL', k)
+    return not failed
 
 
 def differs_outside_clock(a, b):
@@ -1416,6 +1435,8 @@ def layout_checks(sc, svc, run):
         c['layout_edge.unknown_and_overflow_skipped'] = [(r['top'], r['height']) for r in e['rows']] == [
             (348, 56), (416, 68), (496, 176), (684, 104)] and not any('light.bathroom_ceiling' in t for r in e['rows'] for t in r['taps'])
         c['layout_edge.label_literal'] = e['label'] == {'text': 'Door <b>x</b>', 'elements': 0}
+        c['layout_edge.unit_markup_literal'] = e['unit_markup'] == {
+            'arrived': True, 'home': 0, 'temp_shown': True, 'temp': 0, 'weather_shown': True, 'weather': 0}
         c['layout_edge.neutral_icon'] = e['status']['icon'] == '#i-nu'
         c['layout_edge.missing_entity_dashes'] = e['status']['state'] == '--'
         c['layout_edge.tap_not_allowed_is_none'] = e['status']['tap'] is None
@@ -1458,4 +1479,4 @@ def layout_checks(sc, svc, run):
 
 
 if __name__ == '__main__':
-    run(sys.argv[1], sys.argv[2])
+    sys.exit(0 if run(sys.argv[1], sys.argv[2]) else 1)

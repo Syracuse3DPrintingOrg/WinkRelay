@@ -886,7 +886,8 @@ function clock(ms) {
   var s = Math.ceil(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
   return (h ? h + ":" + pad(m) : String(m)) + ":" + pad(s % 60);
 }
-function unitOf(u) { u = u || ""; return u.charAt(0) === "°" ? u.substring(1) : u; }
+/* Units come from Home Assistant and go into markup, so they are escaped. */
+function unitOf(u) { u = esc(u || ""); return u.charAt(0) === "°" ? u.substring(1) : u; }
 function deg(v, u) { return v === null || isNaN(v) ? "--" : Math.round(v) + "&deg;<small>" + unitOf(u) + "</small>"; }
 
 /* What the fan is doing right now, taps included. */
@@ -1080,7 +1081,7 @@ function hr(d, mins) {
 }
 function wind(a) {
   if (a.wind_speed === undefined || a.wind_speed === null) { return ""; }
-  return Math.round(a.wind_speed) + " " + (a.wind_speed_unit || "") +
+  return Math.round(a.wind_speed) + " " + esc(a.wind_speed_unit || "") +
     (a.wind_bearing !== undefined && a.wind_bearing !== null ? " " + COMPASS[Math.round(a.wind_bearing / 45) % 8] : "");
 }
 function dateLine(d) { return DAYS[d.getDay()] + ", " + MONTHS[d.getMonth()] + " " + d.getDate(); }
@@ -1284,7 +1285,7 @@ function pollLists() {
   if (ENT.weather && wxEnts.indexOf(ENT.weather) < 0) { wxEnts.push(ENT.weather); }
   add(SLOW, ENT.night && "night"); add(SLOW, ENT.theme && "theme"); add(SLOW, ENT.daylight && "daylight");
   add(SLOW, ENT.fanlen && "fanlen"); add(SLOW, ENT.sun && "sun");
-  if (!PREVIEW) { add(SLOW, "layout"); }
+  if (!PREVIEW && ENT.layout) { add(SLOW, "layout"); }
   for (i = 0; i < FAST.length; i++) { IS_FAST[FAST[i]] = 1; }
 }
 
@@ -2279,7 +2280,7 @@ function drawHourly() {
     sum = L[i].p + (L[i + 1] ? L[i + 1].p : 0) + (L[i + 2] ? L[i + 2].p : 0);
     if (sum > 0) { S("text", { x: f1(x), y: 177, "text-anchor": "middle", "class": "pv" }, svg, precip(sum, u)); }
   }
-  put("whR", "<i></i>Rain, " + u, "rl" + (bar ? "" : " gone"));
+  put("whR", "<i></i>Rain, " + esc(u), "rl" + (bar ? "" : " gone"));
 }
 /* Six days, each with its low to high bar on one scale for the whole week. */
 function drawWeek() {
@@ -2305,7 +2306,7 @@ function drawWeek() {
     put("wd" + i, r.d.toDateString() === now0 ? "Today" : DAYS[r.d.getDay()], null);
     useIcon("wu" + i, ic);
     setAttr($("wu" + i), "fill", wxFill(ic));
-    put("wp" + i, r.p > 0 ? precip(r.p, u) + " " + u : "", null);
+    put("wp" + i, r.p > 0 ? precip(r.p, u) + " " + esc(u) : "", null);
     put("wl" + i, Math.round(r.l) + "&deg;", null);
     put("wh" + i, Math.round(r.h) + "&deg;", null);
     a = Math.round((r.l - lo) / (hi - lo) * W);

@@ -18,6 +18,7 @@ Assistant; a panel already showing the page reloads itself within 10 minutes
 when its version stamp changes.
 """
 import hashlib
+import html as htmllib
 import json
 import os
 import re
@@ -77,15 +78,18 @@ def build(cfg):
     assert html.count('/*PALETTE*/{}') == 1
     html = html.replace('/*PALETTE*/{}', json.dumps({k: s for k, s, _ in PALETTE}, separators=(',', ':')))
     assert html.count('/*VARIANT*/null') == 1
-    html = html.replace('/*VARIANT*/null', json.dumps(cfg['variant'], separators=(',', ':')))
+    html = html.replace('/*VARIANT*/null', '__VARIANT__')
     assert html.count('<title>Bathroom</title>') == 1
-    html = html.replace('<title>Bathroom</title>', '<title>%s</title>' % cfg['title'])
+    html = html.replace('<title>Bathroom</title>', '<title>%s</title>' % htmllib.escape(cfg['title'], quote=False))
     html = re.sub(r'(<(?:style|script)>\n?)(.*?)(</(?:style|script)>)', slim, html, flags=re.S)
+    # The config goes in after the comments are stripped, and with "<" written
+    # as an escape, so a label can hold "/*" or "</script>" and stay a label.
+    html = html.replace('__VARIANT__', json.dumps(cfg['variant'], separators=(',', ':')).replace('<', '\\u003c'))
     # The page compares this stamp with the copy on the server to know when to
     # reload itself (Home Assistant caches /local/ for 31 days).
     html = html.replace('__PANEL_VERSION__', hashlib.md5(html.encode()).hexdigest()[:10])
     os.makedirs(os.path.join(HERE, 'build'), exist_ok=True)
-    dst = os.path.join(HERE, 'build', cfg['out'])
+    dst = os.path.join(HERE, 'build', os.path.basename(cfg['out']))
     open(dst, 'w', encoding='utf-8').write(html)
     print(dst, len(html.encode()), 'bytes')
 
