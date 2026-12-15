@@ -1,6 +1,6 @@
 #!/usr/bin/env -S uv run --quiet --script
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.11"
 # dependencies = ["bellows==1.1.0"]
 # ///
 """Join the Wink Relay's Zigbee radio to an existing network as a router.
@@ -89,10 +89,18 @@ async def main(a):
     await s.disconnect()
 
 
+def pan_id(text):
+    value = int(text, 0)
+    if not 0 <= value <= 0xFFFF:
+        raise argparse.ArgumentTypeError("a PAN id is 0x0000 to 0xFFFF")
+    return value
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--channel", type=int, required=True, help="your network's channel, 11 to 26")
-    ap.add_argument("--pan-id", type=lambda v: int(v, 0), required=True, help="your network's PAN id, for example 0x1A2B")
+    ap.add_argument("--channel", type=int, required=True, choices=range(11, 27), metavar="CHANNEL",
+                    help="your network's channel, 11 to 26")
+    ap.add_argument("--pan-id", type=pan_id, required=True, help="your network's PAN id, for example 0x1A2B")
     ap.add_argument("--connect", default="socket://127.0.0.1:16638", help="where the radio is reachable")
     ap.add_argument("--scan-only", action="store_true", help="list the networks on the channel and stop")
     logging.basicConfig(level=logging.WARNING)
