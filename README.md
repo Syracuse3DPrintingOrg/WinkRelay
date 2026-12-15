@@ -56,7 +56,7 @@ however you like, no attribution needed.
   file, so its code stays its author's; the patch carries only our changes
   and the few lines of context needed to apply them.
 - The icons in `panel/icons/` are from Material Design Icons, under the
-  Apache License 2.0.
+  Apache License 2.0 (a copy is in that folder).
 - The Android NDK, Home Assistant, Mosquitto and paho-mqtt are used as tools
   and are not redistributed here.
 
