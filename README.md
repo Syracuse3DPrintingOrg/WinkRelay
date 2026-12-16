@@ -46,6 +46,18 @@ Reference: [MQTT topics and daemon settings](docs/mqtt-reference.md),
 | `zigbee/` | The router program that keeps the Relay's Zigbee radio on your network, a bridge and a script for the one-time join, and their build script |
 | `panel/` | The wall dashboard's source, its build script, an example config and an offline test harness |
 
+## Contributing
+
+After cloning, turn on the repo's git hooks, which check each commit and
+push:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+The same check runs on GitHub for every push and pull request. Notes for
+coding agents are in [AGENTS.md](AGENTS.md).
+
 ## Licenses
 
 This repo's own work is under the [BSD Zero Clause License](LICENSE): use it
